@@ -1457,6 +1457,11 @@ class _Earlier:
     diode: dict[str, float] | None
 
 
+def _unflagged_direct_power(ds: xr.Dataset) -> xr.DataArray:
+    data = ds["data"].isel(bin=0).sel(polarisation=["AA", "BB"])
+    return data.where(~ds["flags"]).compute()
+
+
 def measure_system_power(
     observations: Sequence[SDHDF],
     threshold: float = 0.1,
@@ -1478,7 +1483,8 @@ def measure_system_power(
     with the end of the previous one, which is only reliable when they are
     close in time, on the sky and in elevation. Steps already counted in
     between are divided out. The power is divided by the band's bandpass in
-    its first observation, so files with different flags compare fairly.
+    the observation with the most unflagged channels, so files with different
+    flags compare fairly.
 
     A step means the gain changed (for example the attenuators were reset).
     Its size is the gain ratio, which :func:`transfer_flux_scale` uses to
@@ -1509,24 +1515,27 @@ def measure_system_power(
         ((obs, sb) for obs in observations for sb in obs.subbands),
         key=lambda pair: float(pair[1].astronomy_dataset["time"].min()),
     )
+    # Files flag different channels, so each is divided by one bandpass for
+    # the band before the percentile, which then no longer depends on them. It
+    # comes from the file that keeps the most channels. A low percentile in
+    # time keeps RFI and sources out of the bandpass.
+    references: dict[tuple[str, str], tuple[int, xr.Dataset]] = {}
+    for _, sb in bands:
+        key = (sb.beam_label, sb.label)
+        flags = sb.astronomy_dataset["flags"]
+        kept = int((~flags.all([d for d in flags.dims if d != "frequency"])).sum())
+        if key not in references or kept > references[key][0]:
+            references[key] = (kept, sb.astronomy_dataset)
+    bandpasses = {
+        key: _unflagged_direct_power(ds).quantile(0.25, "time")
+        for key, (_, ds) in references.items()
+    }
     history: dict[tuple[str, str], list[_Earlier]] = {}
-    bandpasses: dict[tuple[str, str], xr.DataArray] = {}
     rows = []
     for obs, sb in bands:
         ds = sb.astronomy_dataset
-        data = (
-            ds["data"]
-            .isel(bin=0)
-            .sel(polarisation=["AA", "BB"])
-            .where(~ds["flags"])
-            .compute()
-        )
-        # Files flag different channels, so each is divided by one bandpass for
-        # the band before the percentile, which then no longer depends on them.
-        # A low percentile in time keeps RFI and sources out of the bandpass.
+        data = _unflagged_direct_power(ds)
         key = (sb.beam_label, sb.label)
-        if key not in bandpasses:
-            bandpasses[key] = data.quantile(0.25, "time")
         # Nearest, as interpolation would spread a flagged channel to its neighbours
         bandpass = (
             bandpasses[key]

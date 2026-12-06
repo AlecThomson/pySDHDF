@@ -293,7 +293,8 @@ def flag_aoflagger(ds: xr.Dataset, strategy: str | Path | None = None) -> xr.Dat
     Args:
         ds (xr.Dataset): Band dataset.
         strategy (str | Path, optional): AOFlagger Lua strategy file. Defaults
-            to the bundled strategy, tested on Parkes UWL PEGASUS scans.
+            to the bundled strategy, tested on Parkes UWL PEGASUS scans. To
+            change its threshold (1.0), pass an edited copy.
 
     Returns:
         xr.Dataset: Dataset with updated flags.

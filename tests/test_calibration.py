@@ -1104,3 +1104,22 @@ def test_to_stokes_sdhdf():
         offset["beam_0"]["band_0"].astronomy_dataset["data"],
         rotated["beam_0"]["band_0"].astronomy_dataset["data"],
     )
+
+
+def test_system_power_bandpass_from_least_flagged_file():
+    # a keeps only the channels that carry RFI in c, which halves the gain
+    observations = [
+        _observation("a", 61061.0, 100.0),
+        _observation("b", 61061.01, 100.0),
+        _observation("c", 61061.02, 50.0),
+    ]
+    a = observations[0].subbands[0].astronomy_dataset
+    flags = a["flags"].copy(data=np.ones(a["flags"].shape, bool))
+    flags[:, :10] = False
+    observations[0].subbands[0].astronomy_dataset = a.assign(flags=flags)
+    c = observations[2].subbands[0].astronomy_dataset
+    observations[2].subbands[0].astronomy_dataset = c.assign(
+        data=c["data"].where(c["frequency"] > c["frequency"][9], 3 * c["data"])
+    )
+    table = calibration.measure_system_power(observations)
+    assert table["AA_step"].iloc[2] == pytest.approx(0.5, rel=1e-2)
