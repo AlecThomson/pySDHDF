@@ -254,7 +254,9 @@ def remove_sky_power(power: np.ndarray, flags: np.ndarray) -> np.ndarray:
             # RFI only adds power, so a low percentile over channels follows the sky
             level = np.nanpercentile(half, 25, axis=1)
             level = np.where(np.isfinite(level), level, sky[:, 0])
-            columns.append(1 - 1 / level)
+            column = 1 - 1 / level
+            # A fully flagged or blank integration has no sky level to fit
+            columns.append(np.where(np.isfinite(column), column, 0.0))
         design = np.stack(columns, axis=1)
         flat = np.zeros(design.shape[1])
         flat[0] = 1
@@ -283,7 +285,8 @@ def flag_aoflagger(ds: xr.Dataset, strategy: str | Path | None = None) -> xr.Dat
     looks like the bandpass and is left to :func:`flag_persistent_rfi`. While a
     bright source crosses the beam, channels next to strong RFI may also be
     flagged. Flag at native resolution, before averaging: the bundled strategy
-    needs many channels to model the background.
+    needs many channels to model the background. The band is loaded, with
+    several float64 copies of its (time, frequency) power.
 
     Needs AOFlagger (``pip install sdhdf[aoflagger]``, Linux x86_64 only).
 
@@ -315,6 +318,14 @@ def flag_aoflagger(ds: xr.Dataset, strategy: str | Path | None = None) -> xr.Dat
 
     flagger = aoflagger.AOFlagger()
     n_time, n_chan = start.shape
+    # The bundled strategy smooths over 31 channels, and the sky fit needs more
+    # than 10 integrations
+    if n_chan < 128 or n_time <= 10:
+        logger.warning(
+            f"AOFlagger was tested on bands of 256 channels and hundreds of "
+            f"integrations; this band has {n_chan} and {n_time}, so its flags may "
+            "be poor. Flag at native resolution, before averaging."
+        )
     if strategy is None:
         with resources.as_file(
             resources.files("sdhdf.data.rfi") / "murriyang_uwl_strategy.lua"
@@ -389,7 +400,7 @@ def flag_noisy_diode_channels(
     channels the scatter of on - off over time, as a fraction of the off power,
     is the radiometer noise, about the same across the band. Channels with more
     than half their samples flagged are flagged too, as their scatter is poorly
-    measured.
+    measured. Channels with fewer than 3 unflagged samples are not tested.
 
     Args:
         calibrator (xr.Dataset): Calibrator dataset with ``on`` and ``off``.
@@ -402,7 +413,11 @@ def flag_noisy_diode_channels(
     on = calibrator["on"].isel(bin=0).sel(polarisation=["AA", "BB"])
     off = calibrator["off"].isel(bin=0).sel(polarisation=["AA", "BB"])
     good = ~calibrator["flags"]
-    scatter = (on - off).where(good).std("time") / off.where(good).median("time")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)  # fully flagged channels
+        scatter = (on - off).where(good).std("time") / off.where(good).median("time")
+        # A scatter from one or two samples says nothing
+        scatter = scatter.where(good.sum("time") >= 3).compute()
     noisy = (scatter > threshold * scatter.median("frequency")).any("polarisation")
     noisy = noisy | (good.mean("time") < 0.5)
     return _or_flags(calibrator, noisy.broadcast_like(calibrator["flags"]))

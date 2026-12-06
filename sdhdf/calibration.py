@@ -320,8 +320,10 @@ def fit_cross_scan(
     bin_fwhm_frequency = beam["fwhm"].to_numpy() * bin_frequency_mhz
     # Bins far from the rest are failed fits, e.g. from RFI. The running median
     # over 9 bins keeps a few poor fits from moving the curve.
-    deviation = np.abs(bin_fwhm_frequency - np.median(bin_fwhm_frequency))
-    good = deviation <= 5 * np.median(deviation)
+    typical = np.median(bin_fwhm_frequency)
+    deviation = np.abs(bin_fwhm_frequency - typical)
+    # The floor keeps bins that agree when most bins have the same width
+    good = deviation <= max(5 * np.median(deviation), 0.01 * typical)
     bin_frequency_mhz, bin_fwhm_frequency = (
         bin_frequency_mhz[good],
         bin_fwhm_frequency[good],
@@ -331,7 +333,7 @@ def fit_cross_scan(
         for k in range(bin_fwhm_frequency.size)
     ]
     fwhm = np.interp(frequency_mhz, bin_frequency_mhz, fwhm_frequency) / frequency_mhz
-    centre = np.full(frequency.size, float(beam["centre"].median()))
+    centre = np.full(frequency.size, float(np.median(beam["centre"].to_numpy()[good])))
 
     # (frequency, time, 3) design matrix: beam, offset, slope
     design = np.stack(
@@ -933,7 +935,8 @@ def solve_flux_scales(
             same gain, to express the diode in Jy (:func:`add_noise_diode`).
         sky (SkyModel, optional): Sources to find the calibrator in. Defaults
             to the built-in calibrators.
-        **kwargs: Passed to :func:`solve_flux_scale`.
+        **kwargs: Passed to :func:`solve_flux_scale`, except ``beams``,
+            which is fitted here.
 
     Returns:
         dict: Solutions keyed by (beam label, band label).
@@ -1524,7 +1527,12 @@ def measure_system_power(
         key = (sb.beam_label, sb.label)
         if key not in bandpasses:
             bandpasses[key] = data.quantile(0.25, "time")
-        bandpass = bandpasses[key].interp(frequency=ds["frequency"])
+        # Nearest, as interpolation would spread a flagged channel to its neighbours
+        bandpass = (
+            bandpasses[key]
+            .sel(frequency=ds["frequency"].to_numpy(), method="nearest")
+            .assign_coords(frequency=ds["frequency"])
+        )
         # RFI only adds power, so a low percentile over channels resists
         # unflagged RFI in many channels
         power = data.quantile(0.25, "frequency")

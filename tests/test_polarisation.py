@@ -78,12 +78,12 @@ def _diode(phase):
     )
 
 
-def test_xy_phase_fills_flagged_diode_channels():
-    frequency = np.arange(704.5, 832, 1.0)
+def _delayed_diode(channel_width, flagged):
+    frequency = 704.5 + channel_width * np.arange(128)
     expected = 0.3 + 2 * np.pi * 0.021 * frequency  # a 21 ns XY delay
     ones = np.ones_like(frequency)
     counts = np.stack([ones, ones, np.cos(expected), np.sin(expected)])
-    counts[2:, 40:60] = np.nan  # 20 MHz of flagged diode channels
+    counts[2:, flagged] = np.nan
     diode = xr.DataArray(
         counts,
         dims=("polarisation", "frequency"),
@@ -92,8 +92,23 @@ def test_xy_phase_fills_flagged_diode_channels():
             "frequency": ("frequency", frequency, {"units": "MHz"}),
         },
     )
+    return diode, expected
+
+
+# At 40 MHz the phase turns 0.84 times per channel, which aliases, but the
+# filled channels lie on the same grid
+@pytest.mark.parametrize("channel_width", [1.0, 40.0])
+def test_xy_phase_fills_flagged_diode_channels(channel_width):
+    diode, expected = _delayed_diode(channel_width, slice(40, 60))
     phase = measure_xy_phase(diode, diode["frequency"]).to_numpy()
     np.testing.assert_allclose(np.angle(np.exp(1j * (phase - expected))), 0, atol=1e-9)
+
+
+def test_xy_phase_not_filled_without_neighbouring_channels(caplog):
+    diode, _ = _delayed_diode(1.0, slice(1, None, 2))
+    phase = measure_xy_phase(diode, diode["frequency"]).to_numpy()
+    assert np.isnan(phase[1::2]).all()
+    assert "XY delay is unknown" in caplog.text
 
 
 def test_xy_phase_warns_above_3_ghz(caplog):

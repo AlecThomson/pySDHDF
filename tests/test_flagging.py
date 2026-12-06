@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+from dataclasses import replace
 
 import astropy.units as u
 import numpy as np
@@ -200,6 +201,19 @@ def test_remove_sky_power_keeps_rfi_only():
     assert np.median(residual[40:46, 120:124]) > 1.3
 
 
+def test_remove_sky_power_with_flagged_and_blank_integrations():
+    ds = _scan()
+    aa = ds["data"].sel(polarisation="AA", bin=0).to_numpy()
+    power = aa / np.median(aa, axis=0)
+    flags = ds["flags"].to_numpy().copy()
+    flags[10] = True
+    power[10] = np.nan  # as flag_aoflagger passes a fully flagged integration
+    power[20] = 0  # a blank integration
+    residual = flagging.remove_sky_power(power, flags)
+    assert np.isfinite(residual[30:]).all()
+    assert np.median(residual[40:46, 120:124]) > 1.3
+
+
 @pytest.mark.parametrize(("n_time", "width"), [(200, 3.4), (400, 25)])
 def test_flag_aoflagger_flags_rfi_and_keeps_source(n_time, width):
     pytest.importorskip("aoflagger")
@@ -215,6 +229,12 @@ def test_flag_aoflagger_flags_rfi_and_keeps_source(n_time, width):
     clean[45:56] = clean[115:129] = clean[195:206] = False
     source = slice(n_time // 2 - int(1.5 * width), n_time // 2 + int(1.5 * width) + 1)
     assert flags[source, clean].mean() < 0.01
+
+
+def test_flag_aoflagger_warns_on_short_data(caplog):
+    pytest.importorskip("aoflagger")
+    flagging.flag_aoflagger(_scan(n_time=10))
+    assert "Flag at native resolution" in caplog.text
 
 
 def test_flag_aoflagger_records_history():
@@ -272,6 +292,21 @@ def test_flag_aoflagger_flags_diode_data(monkeypatch):
     assert bool(after["flags"].isel(time=0).all())
 
 
+def test_flag_aoflagger_without_diode_bins(monkeypatch):
+    def flag_first_integration(ds, **_):
+        return ds.assign(flags=ds["flags"] | (ds["time"] == ds["time"].to_numpy()[0]))
+
+    monkeypatch.setattr(flagging, "flag_aoflagger", flag_first_integration)
+    sb = SDHDF.from_file(data_path("uwl_250104_134956.join.hdf")).subbands[0]
+    sb = sb.apply(lambda ds: ds.assign(flags=ds["flags"] & False))
+    assert sb.calibrator_dataset is not None
+    calibrator = sb.calibrator_dataset.rename(on="data").drop_vars("off")
+    sb = replace(sb, calibrator_dataset=calibrator)
+    after = sb.flag_aoflagger().calibrator_dataset
+    assert after is not None
+    np.testing.assert_array_equal(after["flags"].any("frequency"), [True, False])
+
+
 def _diode(n_time=20, n_chan=64, seed=1):
     rng = np.random.default_rng(seed)
     shape = (n_time, 4, n_chan, 1)
@@ -298,3 +333,9 @@ def test_flag_noisy_diode_channels():
     assert flags[:, 10].all()
     assert flags[:, 40].all()
     assert int(flags.sum()) == 20 + 1 + 20
+
+
+def test_flag_noisy_diode_channels_needs_three_samples():
+    ds = _diode(n_time=2)
+    ds["on"][0, 0, 10, 0] += 1000
+    assert not flagging.flag_noisy_diode_channels(ds)["flags"].any()

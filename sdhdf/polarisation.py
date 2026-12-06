@@ -94,6 +94,12 @@ def _fill_cross_product(cross: xr.DataArray) -> NDArray[np.complex128]:
     # gap. Neighbouring channels give the delay, which is taken out first.
     steps = values[1:] * np.conj(values[:-1])
     steps = steps[np.isfinite(steps)]
+    if not steps.size:
+        logger.warning(
+            "No two neighbouring noise diode channels are unflagged, so the XY "
+            "delay is unknown and flagged diode channels are not filled."
+        )
+        return values
     channel_width_mhz = np.median(np.diff(frequency_mhz))
     turns_per_mhz = np.angle(steps.sum()) / (2 * np.pi * channel_width_mhz)
     winding = np.exp(2j * np.pi * turns_per_mhz * frequency_mhz)

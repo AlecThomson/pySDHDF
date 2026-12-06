@@ -313,7 +313,8 @@ class SubBand:
         if calibrator is not None:
             new = astronomy["flags"] & ~self.astronomy_dataset["flags"]
             calibrator = flagging.transfer_flags(new, calibrator)
-            calibrator = flagging.flag_noisy_diode_channels(calibrator)
+            if "on" in calibrator:
+                calibrator = flagging.flag_noisy_diode_channels(calibrator)
         return replace(self, astronomy_dataset=astronomy, calibrator_dataset=calibrator)
 
     def average(
