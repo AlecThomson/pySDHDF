@@ -323,7 +323,7 @@ def flag_aoflagger(ds: xr.Dataset, strategy: str | Path | None = None) -> xr.Dat
     # than 10 integrations
     if n_chan < 128 or n_time <= 10:
         logger.warning(
-            f"AOFlagger was tested on bands of 256 channels and hundreds of "
+            f"AOFlagger was tested on bands of 256 or more channels and hundreds of "
             f"integrations; this band has {n_chan} and {n_time}, so its flags may "
             "be poor. Flag at native resolution, before averaging."
         )
