@@ -286,7 +286,8 @@ def flag_aoflagger(ds: xr.Dataset, strategy: str | Path | None = None) -> xr.Dat
     bright source crosses the beam, channels next to strong RFI may also be
     flagged. Flag at native resolution, before averaging: the bundled strategy
     needs many channels to model the background. The band is loaded, with
-    several float64 copies of its (time, frequency) power.
+    several float64 copies of its (time, frequency) power. Integrations that
+    are zero or not finite in every channel are flagged too.
 
     Needs AOFlagger (``pip install sdhdf[aoflagger]``, Linux x86_64 only).
 
@@ -313,6 +314,9 @@ def flag_aoflagger(ds: xr.Dataset, strategy: str | Path | None = None) -> xr.Dat
     data = ds["data"].sel(polarisation=direct_polarisations(ds)).where(~flags)
     images = data.transpose(..., "time", "frequency").to_numpy().astype(float)
     images = images.reshape(-1, *start.shape)
+    # A blank integration has no power for AOFlagger to judge
+    blank = ~(np.isfinite(images) & (images != 0)).any(axis=(0, 2))
+    known = start | blank[:, None]
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)  # all-NaN channels
         power = np.nanmean(images / np.nanmedian(images, axis=1, keepdims=True), 0)
@@ -337,12 +341,12 @@ def flag_aoflagger(ds: xr.Dataset, strategy: str | Path | None = None) -> xr.Dat
     image_set = flagger.make_image_set(n_time, n_chan, 1)
     mask = flagger.make_flag_mask(n_time, n_chan, False)
     mask.set_buffer(start.T.copy())
-    found = start
+    found = known
     for _ in range(2):
         residual = np.nan_to_num(remove_sky_power(power, found), nan=1.0)
         image_set.set_image_buffer(0, residual.T.copy())
         result = np.asarray(loaded.run(image_set, mask).get_buffer(), dtype=bool)
-        found = result.T | start
+        found = result.T | known
     new = existing.copy(data=found & ~start)
     logger.info(f"AOFlagger: flagged {float(new.mean()):.1%} of samples")
     return _or_flags(ds, new)

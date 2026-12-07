@@ -1123,3 +1123,20 @@ def test_system_power_bandpass_from_least_flagged_file():
     )
     table = calibration.measure_system_power(observations)
     assert table["AA_step"].iloc[2] == pytest.approx(0.5, rel=1e-2)
+
+
+def test_system_power_ignores_channels_beyond_the_bandpass():
+    # b covers the top half of a's band and as much again above it, at half power
+    observations = [
+        _observation("a", 61061.0, 100.0),
+        _observation("b", 61061.01, 100.0),
+    ]
+    ds = observations[1].subbands[0].astronomy_dataset
+    half = ds.isel(frequency=slice(ds.sizes["frequency"] // 2, None))
+    span = float(half["frequency"][-1] - ds["frequency"][-1 - half.sizes["frequency"]])
+    above = half.assign_coords(frequency=half["frequency"] + span)
+    observations[1].subbands[0].astronomy_dataset = xr.concat(
+        [half, above.assign(data=0.5 * above["data"])], "frequency"
+    )
+    table = calibration.measure_system_power(observations)
+    assert table["AA_step"].iloc[1] == pytest.approx(1, abs=0.01)

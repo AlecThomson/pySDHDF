@@ -231,6 +231,15 @@ def test_flag_aoflagger_flags_rfi_and_keeps_source(n_time, width):
     assert flags[source, clean].mean() < 0.01
 
 
+def test_flag_aoflagger_flags_blank_integrations():
+    pytest.importorskip("aoflagger")
+    ds = _scan()
+    ds["data"][20] = 0
+    ds["data"][30] = np.nan
+    flags = flagging.flag_aoflagger(ds)["flags"].to_numpy()
+    assert flags[[20, 30]].all()
+
+
 def test_flag_aoflagger_warns_on_short_data(caplog):
     pytest.importorskip("aoflagger")
     flagging.flag_aoflagger(_scan(n_time=10))

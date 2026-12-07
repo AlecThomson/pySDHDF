@@ -1536,12 +1536,17 @@ def measure_system_power(
         ds = sb.astronomy_dataset
         data = _unflagged_direct_power(ds)
         key = (sb.beam_label, sb.label)
-        # Nearest, as interpolation would spread a flagged channel to its neighbours
-        bandpass = (
-            bandpasses[key]
-            .sel(frequency=ds["frequency"].to_numpy(), method="nearest")
-            .assign_coords(frequency=ds["frequency"])
+        # Nearest, as interpolation would spread a flagged channel to its
+        # neighbours. Channels beyond the reference file's are left out.
+        reference_bandpass = bandpasses[key]
+        half_channel = 0.5 * float(
+            np.median(np.abs(np.diff(reference_bandpass["frequency"])))
         )
+        bandpass = reference_bandpass.reindex(
+            frequency=ds["frequency"].to_numpy(),
+            method="nearest",
+            tolerance=half_channel,
+        ).assign_coords(frequency=ds["frequency"])
         # RFI only adds power, so a low percentile over channels resists
         # unflagged RFI in many channels
         power = data.quantile(0.25, "frequency")
