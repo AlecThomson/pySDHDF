@@ -15,6 +15,7 @@
 # sys.path.insert(0, os.path.abspath('.'))
 from __future__ import annotations
 
+from importlib.metadata import version as package_version
 from pathlib import Path
 
 import nbconvert
@@ -37,8 +38,10 @@ project = "sdhdf"
 copyright = "2023, CSIRO"
 author = "Lawrence Toomey, George Hobbs, Alec Thomson"
 
-# The full version, including alpha/beta/rc tags
-release = "0.1.0"
+# The installed version, set from the git tag by hatch-vcs
+release = package_version("sdhdf")
+# Without the local part, e.g. "+g8a7d65c", of development builds
+version = release.split("+")[0]
 
 
 # -- General configuration ---------------------------------------------------
@@ -80,6 +83,7 @@ exclude_patterns = ["_build", "Thumbs.db", ".DS_Store", '_build', '**.ipynb_chec
 # a list of builtin themes.
 #
 html_theme = "furo"
+html_title = f"pySDHDF {version}"
 html_static_path = ["_static"]
 html_css_files = [
     "css/custom.css",
