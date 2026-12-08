@@ -24,9 +24,7 @@ def test_join_restores_the_split_bands(two_bands):
     assert [sb.label for sb in joined.subbands] == ["band_001", "band_006"]
     for before, after in zip(two_bands.subbands, joined.subbands, strict=True):
         xr.testing.assert_identical(before.astronomy_dataset, after.astronomy_dataset)
-        xr.testing.assert_identical(
-            before.calibrator_dataset, after.calibrator_dataset
-        )
+        xr.testing.assert_identical(before.calibrator_dataset, after.calibrator_dataset)
     assert joined.history["PROCESS"].iloc[-1] == "sdhdf.join"
     assert joined.filename is None
 
