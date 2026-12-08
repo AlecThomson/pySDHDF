@@ -18,8 +18,8 @@
 [actions-badge]:            https://github.com/AlecThomson/pySDHDF/actions/workflows/ci.yml/badge.svg
 [actions-link]:             https://github.com/AlecThomson/pySDHDF/actions
 [pypi-link]:                https://pypi.org/project/sdhdf/
-[pypi-platforms]:           https://img.shields.io/pypi/pyversions/sdhdf
-[pypi-version]:             https://img.shields.io/pypi/v/sdhdf
+[pypi-platforms]:           https://img.shields.io/pypi/pyversions/sdhdf?logo=pypi
+[pypi-version]:             https://img.shields.io/pypi/v/sdhdf?logo=pypi
 [rtd-badge]:                https://readthedocs.org/projects/pysdhdf/badge/?version=latest
 [rtd-link]:                 https://pysdhdf.readthedocs.io/en/latest/?badge=latest
 
