@@ -38,5 +38,6 @@ def test_public_api():
         "MetaData",
         "SubBand",
         "__version__",
+        "join",
         "upgrade",
     }
