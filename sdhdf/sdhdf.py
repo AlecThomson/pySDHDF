@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import nullcontext, suppress
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -34,7 +34,7 @@ from sdhdf.schema import (
 )
 from sdhdf.tables import SDHDFTable
 
-__all__ = ["SDHDF", "Beam", "MetaData", "SubBand", "upgrade"]
+__all__ = ["SDHDF", "Beam", "MetaData", "SubBand", "join", "upgrade"]
 
 
 def _read_tables(
@@ -579,6 +579,21 @@ def _ordered_band_labels(
     return ordered + [b for b in in_file if b not in ordered]
 
 
+def _with_band_counts(metadata: MetaData, beams: list[Beam]) -> MetaData:
+    """Copy of the metadata with NUMBER_OF_BANDS matching ``beams``."""
+    table = metadata.tables.get("beam_parameters")
+    if table is None or "NUMBER_OF_BANDS" not in table.columns:
+        return metadata
+    counts = {beam.label: len(beam.subbands) for beam in beams}
+    frame = table.table.copy()
+    frame["NUMBER_OF_BANDS"] = [
+        counts.get(label, n)
+        for label, n in zip(frame["LABEL"], frame["NUMBER_OF_BANDS"], strict=True)
+    ]
+    updated = SDHDFTable(frame, name=table.name, attrs=table.attrs, units=table.units)
+    return replace(metadata, tables={**metadata.tables, "beam_parameters": updated})
+
+
 @dataclass(repr=False)
 class SDHDF:
     """An SDHDF file, of any definition version.
@@ -684,6 +699,33 @@ class SDHDF:
             for beam in self.beams
         ]
         return replace(self, beams=beams)
+
+    def select_subbands(self, labels: Sequence[str]) -> SDHDF:
+        """Copy with only the bands called ``labels``, in every beam.
+
+        Args:
+            labels (Sequence[str]): Band labels to keep.
+
+        Returns:
+            SDHDF: Copy with the selected bands.
+
+        Raises:
+            KeyError: If a label matches no band.
+        """
+        missing = set(labels) - {sb.label for sb in self.subbands}
+        if missing:
+            msg = f"No band called {sorted(missing)}"
+            raise KeyError(msg)
+        beams = [
+            replace(beam, subbands=[sb for sb in beam.subbands if sb.label in labels])
+            for beam in self.beams
+        ]
+        selected = replace(
+            self, metadata=_with_band_counts(self.metadata, beams), beams=beams
+        )
+        return selected.with_history(
+            "sdhdf.select_subbands", "Selected bands", {"labels": ",".join(labels)}
+        )
 
     def with_history(
         self, process: str, description: str, arguments: dict[str, Any]
@@ -1194,6 +1236,83 @@ class SDHDF:
         from sdhdf.writer import write_sdhdf  # noqa: PLC0415
 
         write_sdhdf(self, filename, overwrite=overwrite, progress=progress)
+
+
+def _time_range(sb: SubBand) -> tuple[float, float]:
+    time = sb.astronomy_dataset["time"].to_numpy()
+    return float(time.min()), float(time.max())
+
+
+def join(observations: Sequence[SDHDF]) -> SDHDF:
+    """Join the bands of several files of one observation into one SDHDF.
+
+    Archive files often hold one band each. Bands keep the order given, file
+    by file. If band labels clash within a beam, that beam's bands are
+    relabelled ``band_000``, ``band_001``, ... The file-level metadata and
+    configuration tables come from the first file.
+
+    Args:
+        observations (Sequence[SDHDF]): The files to join.
+
+    Returns:
+        SDHDF: All the bands, beam by beam.
+
+    Raises:
+        ValueError: If there are fewer than two files, the same band is given
+            twice, or the files do not overlap in time.
+    """
+    if len(observations) < 2:
+        msg = "join needs at least two files"
+        raise ValueError(msg)
+    first = observations[0]
+    start, end = _time_range(first.subbands[0])
+    beams: dict[str, Beam] = {}
+    for obs in observations:
+        for beam in obs.beams:
+            for sb in beam.subbands:
+                low, high = _time_range(sb)
+                if high < start or low > end:
+                    msg = (
+                        f"{beam.label}/{sb.label} of '{obs.filename}' does not "
+                        f"overlap '{first.filename}' in time"
+                    )
+                    raise ValueError(msg)
+            if beam.label in beams:
+                earlier = beams[beam.label]
+                beams[beam.label] = replace(
+                    earlier, subbands=earlier.subbands + beam.subbands
+                )
+            else:
+                beams[beam.label] = beam
+
+    for label, beam in beams.items():
+        axes = [
+            (f.size, float(f[0]), float(f[-1]))
+            for f in (sb.astronomy_dataset["frequency"] for sb in beam.subbands)
+        ]
+        if len(set(axes)) < len(axes):
+            msg = f"The same band of {label} was given more than once"
+            raise ValueError(msg)
+        names = [sb.label for sb in beam.subbands]
+        if len(set(names)) < len(names):
+            logger.info(f"Band labels of {label} clash; relabelling them in order")
+            beams[label] = replace(
+                beam,
+                subbands=[
+                    replace(sb, label=f"band_{i:03d}")
+                    for i, sb in enumerate(beam.subbands)
+                ],
+            )
+
+    joined_beams = list(beams.values())
+    joined = SDHDF(
+        metadata=_with_band_counts(first.metadata, joined_beams), beams=joined_beams
+    )
+    return joined.with_history(
+        "sdhdf.join",
+        "Joined bands from several files",
+        {"files": ",".join(str(obs.filename) for obs in observations)},
+    )
 
 
 def upgrade(src: str | Path, dst: str | Path, overwrite: bool = False) -> None:

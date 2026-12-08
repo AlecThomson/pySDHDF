@@ -14,7 +14,7 @@
 
 <!-- prettier-ignore-start -->
 [codecov-link]:             https://codecov.io/gh/AlecThomson/pySDHDF
-[codecov-badge]:            https://codecov.io/gh/AlecThomson/pySDHDF/graph/badge.svg?token=7EARBRN20D
+[codecov-badge]:            https://codecov.io/gh/AlecThomson/pySDHDF/graph/badge.svg?token=j83kD9ZYXv
 [actions-badge]:            https://github.com/AlecThomson/pySDHDF/actions/workflows/ci.yml/badge.svg
 [actions-link]:             https://github.com/AlecThomson/pySDHDF/actions
 [pypi-link]:                https://pypi.org/project/sdhdf/
