@@ -8,6 +8,8 @@ build:
   tools:
     python: "3.12"
   commands:
+    # hatch-vcs needs the tags to set the version
+    - git fetch --unshallow --tags || git fetch --tags
     - asdf plugin add uv
     - asdf install uv latest
     - asdf global uv latest
