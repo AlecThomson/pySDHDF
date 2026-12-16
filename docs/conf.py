@@ -16,20 +16,6 @@
 from __future__ import annotations
 
 from importlib.metadata import version as package_version
-from pathlib import Path
-
-import nbconvert
-import nbformat
-
-
-def setup(app):
-    """Write the demo notebook as RST, with its figures, before Sphinx reads it."""
-    examples = Path(app.confdir) / "examples"
-    notebook = nbformat.read(examples / "demo.ipynb", as_version=4)
-    rst, resources = nbconvert.RSTExporter().from_notebook_node(notebook)
-    (examples / "demo.rst").write_text(rst)
-    for name, data in resources["outputs"].items():
-        (examples / name).write_bytes(data)
 
 
 # -- Project information -----------------------------------------------------
@@ -53,12 +39,19 @@ extensions = [
     "sphinx.ext.autodoc",
     "sphinx.ext.viewcode",
     "sphinx_rtd_theme",
-    "myst_parser",
+    "myst_nb",
     "sphinx_autodoc_typehints",
     "autoapi.extension",
-    "nbsphinx",
     "sphinxarg.ext",
 ]
+
+# Notebooks are executed at build time so the docs always match the code.
+nb_execution_mode = "force"
+nb_execution_timeout = -1
+nb_execution_raise_on_error = True
+nb_merge_streams = True
+myst_enable_extensions = ["dollarmath"]
+myst_heading_anchors = 2
 
 autoapi_type = "python"
 autoapi_dirs = ["../sdhdf"]
