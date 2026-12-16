@@ -163,5 +163,3 @@ Thumbs.db
 
 # version file
 sdhdf/_version.py
-docs/examples/demo.rst
-docs/examples/output_*
