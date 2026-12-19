@@ -69,7 +69,7 @@ jobs:
 
       - name: Type check with ty
         if: matrix.python-version == '3.13'
-        run: uv pip install --system ty --system && ty check sdhdf tests
+        run: uv pip install --system ty && ty check sdhdf tests
 
       - name: Test package
         run: >-
