@@ -49,8 +49,7 @@ dependencies = [
 [project.optional-dependencies]
 # TODO: Require the spinifex release with the GNSS model once it is out
 ionosphere = ["spinifex >=2.0"]
-# rm-lite uses calendar versions, so pin a release
-polarisation = ["rm-lite ==2026.12.6; python_version >= '3.11'"]
+polarisation = ["rm-lite >=0.33,<0.34; python_version >= '3.11'"]
 # AOFlagger is GPL-3 and has wheels for Linux x86_64 only
 aoflagger = ["aoflagger >=3.5; sys_platform == 'linux' and platform_machine == 'x86_64'"]
 test = [
